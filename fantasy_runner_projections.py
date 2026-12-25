@@ -12,6 +12,8 @@ from src.utils import (
     get_dataframe,
     put_json_file,
     put_dataframe,
+    last_week_with_points,
+    check_fresh,
 )
 
 LEAGUE_ID = 2127
@@ -54,13 +56,9 @@ if __name__ == "__main__":
             # determine weeks to (re)build
             if update_season == find_year_for_season(sport_league):
                 current_week = get_current_week(sport_league)
-                if processed_df.shape[0] != 0:
-                    max_processed_week = 1 if current_week == 1 else current_week - 1
-                    # Clear potentially stale data beyond the last complete week
-                    processed_df = processed_df[processed_df.week <= max_processed_week].copy()
-                else:
-                    max_processed_week = 1
-                update_weeks = list(range(max_processed_week, 18 + 1))
+                # Go back to the last week with results, so weeks missed while the job was down get filled
+                first_week = max(1, min(current_week - 1, last_week_with_points(processed_df)))
+                update_weeks = list(range(first_week, 18 + 1))
             else:
                 update_weeks = list(range(1, (18 + 1 if update_season >= 2021 else 17 + 1)))
 
@@ -73,6 +71,9 @@ if __name__ == "__main__":
                 weekly_fantasy_players = process_week_data(
                     LEAGUE_ID, update_season, update_week, swid=SWID, espn_s2=espn_s2
                 )
+                if not weekly_fantasy_players:
+                    print(f"[Projections] ESPN returned no players for {update_season} week {update_week}; keeping saved data")
+                    continue
                 put_json_file(f"{week_path}players.json", weekly_fantasy_players)
                 season_fantasy_players.extend(weekly_fantasy_players)
 
@@ -82,8 +83,16 @@ if __name__ == "__main__":
                 print(f"[Projections] {sport_league.value} {update_season}: No data to write.")
                 continue
 
+            # Replace only the weeks ESPN actually returned
+            if processed_df.shape[0] != 0 and season_df.shape[0] != 0:
+                processed_df = processed_df[~processed_df.week.isin(season_df.week.unique())]
+
             fantasy_df = pd.concat([processed_df, season_df], ignore_index=True).drop_duplicates(
                 subset=["season", "week", "player_id"], keep="last"
             )
             put_dataframe(fantasy_df, f"{processed_proj_path}{update_season}.parquet")
-            print(f"[Projections] Wrote processed parquet for {update_season} → {processed_proj_path}{update_season}.parquet")
+            print(f"[Projections] Wrote processed parquet for {update_season} to {processed_proj_path}{update_season}.parquet")
+
+        if league_api.is_active():
+            season = find_year_for_season(sport_league)
+            check_fresh(get_dataframe(f"{processed_proj_path}{season}.parquet"), get_current_week(sport_league))

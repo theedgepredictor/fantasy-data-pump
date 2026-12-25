@@ -24,7 +24,7 @@ def put_json_file(path, data):
     with open(path, 'w') as file:
         json.dump(data, file, indent=4)
 
-def get_seasons_to_update(root_path, sport, suffix="projections"):
+def get_seasons_to_update(root_path, sport):
     """
     Get a list of seasons to update based on the root path and sport.
 
@@ -37,7 +37,7 @@ def get_seasons_to_update(root_path, sport, suffix="projections"):
     """
     current_season = find_year_for_season(sport)
     if os.path.exists(f'{root_path}/{sport.value}'):
-        seasons = os.listdir(f'{root_path}/{sport.value}/{suffix}')
+        seasons = os.listdir(f'{root_path}/{sport.value}/projections')
         fs_season = -1
         for season_week in seasons:
             season = season_week.split('/')[0]
@@ -246,3 +246,24 @@ def get_latest_week_for_season(season_path: str) -> int:
 def camel_to_snake(s: str) -> str:
     """Converts camelCase to snake_case"""
     return re.sub(r'((?<=[a-z0-9])[A-Z]|(?!^)(?<!_)[A-Z](?=[a-z]))', r'_\1', s).lower()
+
+
+def last_week_with_points(df: pd.DataFrame) -> int:
+    """Newest week that has actual fantasy points, 0 if none"""
+    if df.empty or "points" not in df:
+        return 0
+    weeks = df.loc[df["points"].fillna(0) != 0, "week"]
+    return 0 if weeks.empty else int(weeks.max())
+
+
+def check_fresh(df: pd.DataFrame, current_week: int, now: datetime.datetime = None):
+    """Stop the run with an error when the saved projections are too old"""
+    if df.empty:
+        raise SystemExit("Stale data: no projections saved for the current season")
+    now = now or datetime.datetime.now()
+    newest = pd.to_datetime(df["last_updated"]).max()
+    if now - newest > datetime.timedelta(days=2):
+        raise SystemExit(f"Stale data: newest rows were fetched {newest:%Y-%m-%d}")
+    last_week = last_week_with_points(df)
+    if last_week < current_week - 1:
+        raise SystemExit(f"Stale data: results stop at week {last_week}, current week is {current_week}")
