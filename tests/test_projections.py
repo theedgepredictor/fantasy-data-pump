@@ -20,11 +20,13 @@ class ProjectionsTest(unittest.TestCase):
         self.assertEqual(first_unfinished_week(fresh), 16)
         check_fresh(fresh, 16, NOW)
         with self.assertRaisesRegex(SystemExit, "fetched 2026-10-21"):
-            check_fresh(season("2026-10-21T14:00:00", range(1, 16)), 16, NOW)
+            check_fresh(season("2026-10-21T14:00:00", range(1, 16), extra_week=16), 16, NOW)
         with self.assertRaisesRegex(SystemExit, "week 16 has no full results"):
+            check_fresh(season("2026-12-24T08:00:00", range(1, 16), extra_week=17), 17, NOW)
+        with self.assertRaisesRegex(SystemExit, "nothing saved for week 17"):
             check_fresh(fresh, 17, NOW)
         with self.assertRaisesRegex(SystemExit, "week 12 has no full results"):
-            check_fresh(season("2026-12-24T08:00:00", [*range(1, 12), 13, 14, 15]), 16, NOW)
+            check_fresh(season("2026-12-24T08:00:00", [*range(1, 12), 13, 14, 15], extra_week=16), 16, NOW)
         with self.assertRaises(SystemExit):
             check_fresh(pd.DataFrame(), 16, NOW)
 
