@@ -200,8 +200,8 @@ def get_current_week(sport_league: ESPNSportLeagueTypes, date: datetime.datetime
         for week in calendar_api.get_weeks(season_type):
             res = calendar_api.api_request(calendar_api._core_url + f"/{calendar_api.sport.value}/leagues/{calendar_api.league}/seasons/{calendar_api.season}/types/{season_type}/weeks/{week}")
             if today < datetime.datetime.strptime(res['endDate'], "%Y-%m-%dT%H:%MZ"):
-                return 18 if season_type == 3 else week
-    return 18
+                return 19 if season_type == 3 else week  # 19: every regular week is over
+    return 19
 
 
 def find_year_for_season(league: ESPNSportLeagueTypes, date: datetime.datetime = None):
@@ -248,12 +248,21 @@ def camel_to_snake(s: str) -> str:
     return re.sub(r'((?<=[a-z0-9])[A-Z]|(?!^)(?<!_)[A-Z](?=[a-z]))', r'_\1', s).lower()
 
 
-def last_week_with_points(df: pd.DataFrame) -> int:
-    """Newest week that has actual fantasy points, 0 if none"""
-    if df.empty or "points" not in df:
-        return 0
-    weeks = df.loc[df["points"].fillna(0) != 0, "week"]
-    return 0 if weeks.empty else int(weeks.max())
+# shortcut: a full week has about 300 players with points and one game about 20; change if ESPN's player pool shrinks
+MIN_SCORED_ROWS = 200
+
+
+def first_unfinished_week(df: pd.DataFrame) -> int:
+    """First regular-season week without full results, 19 if none"""
+    scored = {} if df.empty or "points" not in df else df.loc[df["points"].fillna(0) != 0, "week"].value_counts()
+    return next((week for week in range(1, 19) if scored.get(week, 0) < MIN_SCORED_ROWS), 19)
+
+
+def merge_weeks(saved: pd.DataFrame, fetched: pd.DataFrame) -> pd.DataFrame:
+    """Update saved rows with fetched ones; rows ESPN did not return are kept"""
+    return pd.concat([saved, fetched], ignore_index=True).drop_duplicates(
+        subset=["season", "week", "player_id"], keep="last"
+    )
 
 
 def check_fresh(df: pd.DataFrame, current_week: int, now: datetime.datetime = None):
@@ -264,6 +273,6 @@ def check_fresh(df: pd.DataFrame, current_week: int, now: datetime.datetime = No
     newest = pd.to_datetime(df["last_updated"]).max()
     if now - newest > datetime.timedelta(days=2):
         raise SystemExit(f"Stale data: newest rows were fetched {newest:%Y-%m-%d}")
-    last_week = last_week_with_points(df)
-    if last_week < current_week - 1:
-        raise SystemExit(f"Stale data: results stop at week {last_week}, current week is {current_week}")
+    week = first_unfinished_week(df)
+    if week < current_week:
+        raise SystemExit(f"Stale data: week {week} has no full results, current week is {current_week}")
