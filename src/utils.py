@@ -24,7 +24,7 @@ def put_json_file(path, data):
     with open(path, 'w') as file:
         json.dump(data, file, indent=4)
 
-def get_seasons_to_update(root_path, sport, suffix="projections"):
+def get_seasons_to_update(root_path, sport):
     """
     Get a list of seasons to update based on the root path and sport.
 
@@ -37,7 +37,7 @@ def get_seasons_to_update(root_path, sport, suffix="projections"):
     """
     current_season = find_year_for_season(sport)
     if os.path.exists(f'{root_path}/{sport.value}'):
-        seasons = os.listdir(f'{root_path}/{sport.value}/{suffix}')
+        seasons = os.listdir(f'{root_path}/{sport.value}/projections')
         fs_season = -1
         for season_week in seasons:
             season = season_week.split('/')[0]
@@ -200,8 +200,8 @@ def get_current_week(sport_league: ESPNSportLeagueTypes, date: datetime.datetime
         for week in calendar_api.get_weeks(season_type):
             res = calendar_api.api_request(calendar_api._core_url + f"/{calendar_api.sport.value}/leagues/{calendar_api.league}/seasons/{calendar_api.season}/types/{season_type}/weeks/{week}")
             if today < datetime.datetime.strptime(res['endDate'], "%Y-%m-%dT%H:%MZ"):
-                return 18 if season_type == 3 else week
-    return 18
+                return 19 if season_type == 3 else week  # 19: every regular week is over
+    return 19
 
 
 def find_year_for_season(league: ESPNSportLeagueTypes, date: datetime.datetime = None):
@@ -246,3 +246,36 @@ def get_latest_week_for_season(season_path: str) -> int:
 def camel_to_snake(s: str) -> str:
     """Converts camelCase to snake_case"""
     return re.sub(r'((?<=[a-z0-9])[A-Z]|(?!^)(?<!_)[A-Z](?=[a-z]))', r'_\1', s).lower()
+
+
+# shortcut: a full week has about 300 players with points and one game about 20; change if ESPN's player pool shrinks
+MIN_SCORED_ROWS = 200
+
+
+def first_unfinished_week(df: pd.DataFrame) -> int:
+    """First regular-season week without full results, 19 if none"""
+    scored = {} if df.empty or "points" not in df else df.loc[df["points"].fillna(0) != 0, "week"].value_counts()
+    return next((week for week in range(1, 19) if scored.get(week, 0) < MIN_SCORED_ROWS), 19)
+
+
+def merge_weeks(saved: pd.DataFrame, fetched: pd.DataFrame) -> pd.DataFrame:
+    """Update saved rows with fetched ones; rows ESPN did not return are kept"""
+    return pd.concat([saved, fetched], ignore_index=True).drop_duplicates(
+        subset=["season", "week", "player_id"], keep="last"
+    )
+
+
+def check_fresh(df: pd.DataFrame, current_week: int, now: datetime.datetime = None):
+    """Stop the run with an error when the saved projections are too old"""
+    if df.empty:
+        raise SystemExit("Stale data: no projections saved for the current season")
+    now = now or datetime.datetime.now()
+    # Only this week's rows: later weeks can be fresh while this one is stuck
+    newest = pd.to_datetime(df.loc[df["week"] == min(current_week, 18), "last_updated"]).max()
+    if pd.isna(newest):
+        raise SystemExit(f"Stale data: nothing saved for week {min(current_week, 18)}")
+    if now - newest > datetime.timedelta(days=2):
+        raise SystemExit(f"Stale data: week {min(current_week, 18)} was last fetched {newest:%Y-%m-%d}")
+    week = first_unfinished_week(df)
+    if week < current_week:
+        raise SystemExit(f"Stale data: week {week} has no full results, current week is {current_week}")
