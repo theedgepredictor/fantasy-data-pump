@@ -12,7 +12,8 @@ from src.utils import (
     get_dataframe,
     put_json_file,
     put_dataframe,
-    last_week_with_points,
+    first_unfinished_week,
+    merge_weeks,
     check_fresh,
 )
 
@@ -56,8 +57,8 @@ if __name__ == "__main__":
             # determine weeks to (re)build
             if update_season == find_year_for_season(sport_league):
                 current_week = get_current_week(sport_league)
-                # Go back to the last week with results, so weeks missed while the job was down get filled
-                first_week = max(1, min(current_week - 1, last_week_with_points(processed_df)))
+                # Go back to the first week without full results, so weeks missed while the job was down get filled
+                first_week = max(1, min(current_week - 1, first_unfinished_week(processed_df)))
                 update_weeks = list(range(first_week, 18 + 1))
             else:
                 update_weeks = list(range(1, (18 + 1 if update_season >= 2021 else 17 + 1)))
@@ -83,13 +84,7 @@ if __name__ == "__main__":
                 print(f"[Projections] {sport_league.value} {update_season}: No data to write.")
                 continue
 
-            # Replace only the weeks ESPN actually returned
-            if processed_df.shape[0] != 0 and season_df.shape[0] != 0:
-                processed_df = processed_df[~processed_df.week.isin(season_df.week.unique())]
-
-            fantasy_df = pd.concat([processed_df, season_df], ignore_index=True).drop_duplicates(
-                subset=["season", "week", "player_id"], keep="last"
-            )
+            fantasy_df = merge_weeks(processed_df, season_df)
             put_dataframe(fantasy_df, f"{processed_proj_path}{update_season}.parquet")
             print(f"[Projections] Wrote processed parquet for {update_season} to {processed_proj_path}{update_season}.parquet")
 
