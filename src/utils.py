@@ -270,9 +270,12 @@ def check_fresh(df: pd.DataFrame, current_week: int, now: datetime.datetime = No
     if df.empty:
         raise SystemExit("Stale data: no projections saved for the current season")
     now = now or datetime.datetime.now()
-    newest = pd.to_datetime(df["last_updated"]).max()
+    # Only this week's rows: later weeks can be fresh while this one is stuck
+    newest = pd.to_datetime(df.loc[df["week"] == min(current_week, 18), "last_updated"]).max()
+    if pd.isna(newest):
+        raise SystemExit(f"Stale data: nothing saved for week {min(current_week, 18)}")
     if now - newest > datetime.timedelta(days=2):
-        raise SystemExit(f"Stale data: newest rows were fetched {newest:%Y-%m-%d}")
+        raise SystemExit(f"Stale data: week {min(current_week, 18)} was last fetched {newest:%Y-%m-%d}")
     week = first_unfinished_week(df)
     if week < current_week:
         raise SystemExit(f"Stale data: week {week} has no full results, current week is {current_week}")

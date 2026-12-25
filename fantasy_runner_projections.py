@@ -57,8 +57,9 @@ if __name__ == "__main__":
             # determine weeks to (re)build
             if update_season == find_year_for_season(sport_league):
                 current_week = get_current_week(sport_league)
-                # Go back to the first week without full results, so weeks missed while the job was down get filled
-                first_week = max(1, min(current_week - 1, first_unfinished_week(processed_df)))
+                # Go back to fill weeks missed while the job was down. One week before the first unfinished one,
+                # because a run made before Monday's game already looks full
+                first_week = max(1, min(current_week, first_unfinished_week(processed_df)) - 1)
                 update_weeks = list(range(first_week, 18 + 1))
             else:
                 update_weeks = list(range(1, (18 + 1 if update_season >= 2021 else 17 + 1)))
